@@ -311,19 +311,37 @@ public class GraphMailboxClient : IMailboxClient
         foreach (var item in doc.RootElement.GetProperty("value").EnumerateArray())
         {
             var odataType = item.TryGetProperty("@odata.type", out var t) ? t.GetString() : null;
-            if (odataType is not null && !odataType.Contains("fileAttachment", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var name = item.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
             var contentType = item.TryGetProperty("contentType", out var c) ? c.GetString() ?? string.Empty : string.Empty;
 
+            // Every rejection is logged with its reason: "No matching PDF attachment" is otherwise
+            // indistinguishable between an email with no PDF and one whose PDF we filtered out
+            // (linked/forwarded attachment, renamed file, name filter).
+            if (odataType is not null && !odataType.Contains("fileAttachment", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Message {MessageId}: attachment '{Name}' ignored — not a file attachment ({ODataType})",
+                    messageId, name, odataType);
+                continue;
+            }
+
             var isPdf = contentType.Contains("pdf", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
-            if (!isPdf) continue;
-
-            if (!string.IsNullOrWhiteSpace(nameContains)
-                && !name.Contains(nameContains, StringComparison.OrdinalIgnoreCase))
+            if (!isPdf)
+            {
+                _logger.LogInformation(
+                    "Message {MessageId}: attachment '{Name}' ignored — not a PDF (contentType '{ContentType}')",
+                    messageId, name, contentType);
                 continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(nameContains) && !NameMatches(name, nameContains))
+            {
+                _logger.LogWarning(
+                    "Message {MessageId}: PDF '{Name}' ignored — name does not contain filter '{Filter}'",
+                    messageId, name, nameContains);
+                continue;
+            }
 
             var size = item.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var bytes) ? bytes : 0L;
             attachments.Add(new MailboxAttachmentInfo(item.GetProperty("id").GetString()!, name, size));
@@ -413,6 +431,21 @@ public class GraphMailboxClient : IMailboxClient
         };
         using var response = await SendAsync(credentials, request, ct);
         await EnsureSuccessAsync(response, "send mail", ct);
+    }
+
+    /// <summary>
+    /// Case-insensitive contains-match that ignores separators. Senders rename files between
+    /// "daily_activity_report.pdf" and "Palm-Cove-HOA_2026-11-13_daily-activity-report.pdf";
+    /// a filter written for one style must keep matching the other.
+    /// </summary>
+    internal static bool NameMatches(string fileName, string filter)
+    {
+        static string Normalize(string s) =>
+            string.Concat(s.Where(ch => ch is not ('-' or '_' or ' ' or '.')));
+
+        var needle = Normalize(filter);
+        return needle.Length == 0
+            || Normalize(fileName).Contains(needle, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Encode(string segment) => Uri.EscapeDataString(segment);
