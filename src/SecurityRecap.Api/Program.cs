@@ -113,7 +113,7 @@ builder.Services.AddScoped<IPropertyService, PropertyService>();
 builder.Services.AddScoped<IBlobStorageService, LocalFileStorageService>();
 builder.Services.AddHttpClient<IClaudeApiService, ClaudeApiService>(client =>
 {
-    client.Timeout = TimeSpan.FromMinutes(5);
+    client.Timeout = TimeSpan.FromMinutes(10);
 });
 builder.Services.AddScoped<ReportHistoryContextBuilder>();
 builder.Services.AddScoped<IIngestionService, IngestionService>();

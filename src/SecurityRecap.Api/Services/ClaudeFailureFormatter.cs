@@ -20,6 +20,10 @@ public static class ClaudeFailureFormatter
                 "The AI service didn't respond in time. Please try again.",
             ClaudeFailureKind.Network =>
                 "Couldn't reach the AI service. Please try again.",
+            ClaudeFailureKind.Refused =>
+                "The AI service declined to process this content.",
+            ClaudeFailureKind.Truncated =>
+                "The AI service's reply was cut off before it finished. Please try again.",
             ClaudeFailureKind.BadRequest =>
                 "The AI service rejected the request. Please contact support.",
             _ =>

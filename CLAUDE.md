@@ -11,7 +11,7 @@ a conversational AI chat interface.
 - Frontend: React + TypeScript + Vite
 - Database: PostgreSQL
 - ORM: Entity Framework Core
-- AI: Anthropic Claude API (claude-opus-4-5)
+- AI: Anthropic Claude API (claude-opus-5-6 for PDF analysis, claude-sonnet-5-6 for chat and recaps)
 - File Storage: Azure Blob Storage
 - Auth: ASP.NET Identity + JWT
 - Hosting: Azure Windows Server VM / IIS

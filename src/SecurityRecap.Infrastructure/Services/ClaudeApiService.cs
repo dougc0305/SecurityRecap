@@ -10,6 +10,14 @@ namespace SecurityRecap.Infrastructure.Services;
 
 public class ClaudeApiService : IClaudeApiService
 {
+    private const string PdfModel = "claude-opus-5-6";
+    private const string ChatModel = "claude-sonnet-5-6";
+
+    // Both models always think, and thinking counts toward max_tokens, so these limits leave
+    // room for it on top of the longest expected reply.
+    private const int PdfMaxTokens = 28_000;
+    private const int ChatMaxTokens = 16_000;
+
     private readonly HttpClient _httpClient;
     private readonly string _apiKey;
     private readonly ILogger<ClaudeApiService> _logger;
@@ -29,8 +37,9 @@ public class ClaudeApiService : IClaudeApiService
 
         var requestBody = new
         {
-            model = "claude-opus-4-5",
-            max_tokens = 8192,
+            model = PdfModel,
+            max_tokens = PdfMaxTokens,
+            output_config = new { effort = "medium" },
             system = systemPrompt,
             messages = new[]
             {
@@ -76,6 +85,7 @@ public class ClaudeApiService : IClaudeApiService
 
         var (responseBody, response) = await SendAsync(request);
         EnsureSuccess(response, responseBody);
+        EnsureComplete(response, responseBody);
         return ExtractTextContent(responseBody);
     }
 
@@ -89,8 +99,9 @@ public class ClaudeApiService : IClaudeApiService
 
         var requestBody = new
         {
-            model = "claude-sonnet-4-5",
-            max_tokens = 4096,
+            model = ChatModel,
+            max_tokens = ChatMaxTokens,
+            output_config = new { effort = "low" },
             system = systemPrompt,
             messages = messageList
         };
@@ -108,6 +119,7 @@ public class ClaudeApiService : IClaudeApiService
 
         var (responseBody, response) = await SendAsync(request);
         EnsureSuccess(response, responseBody);
+        EnsureComplete(response, responseBody);
         return ExtractTextContent(responseBody);
     }
 
@@ -158,6 +170,34 @@ public class ClaudeApiService : IClaudeApiService
             response.StatusCode, kind, requestId, type, message);
 
         throw new ClaudeApiException(kind, type, message, requestId, response.StatusCode);
+    }
+
+    /// <summary>
+    /// A refused or cut-off reply is still HTTP 200, so it has to be caught here before its
+    /// partial text is shown or parsed as a complete answer.
+    /// </summary>
+    private void EnsureComplete(HttpResponseMessage response, string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var stopReason = doc.RootElement.TryGetProperty("stop_reason", out var s) ? s.GetString() : null;
+
+        ClaudeFailureKind kind;
+        switch (stopReason)
+        {
+            case "refusal": kind = ClaudeFailureKind.Refused; break;
+            case "max_tokens":
+            case "model_context_window_exceeded": kind = ClaudeFailureKind.Truncated; break;
+            default: return;
+        }
+
+        var requestId = response.Headers.TryGetValues("request-id", out var rid)
+            ? rid.FirstOrDefault()
+            : null;
+
+        _logger.LogError("Claude reply was not complete: stopReason={StopReason} requestId={RequestId}",
+            stopReason, requestId);
+
+        throw new ClaudeApiException(kind, stopReason, null, requestId, response.StatusCode);
     }
 
     private static ClaudeFailureKind ClassifyFailure(HttpStatusCode status, string? type, string? message)
