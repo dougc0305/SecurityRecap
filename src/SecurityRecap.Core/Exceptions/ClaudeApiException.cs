@@ -11,7 +11,9 @@ public enum ClaudeFailureKind
     BadRequest,
     Overloaded,
     Network,
-    Timeout
+    Timeout,
+    Refused,
+    Truncated
 }
 
 public class ClaudeApiException : Exception
@@ -47,6 +49,8 @@ public class ClaudeApiException : Exception
         ClaudeFailureKind.Overloaded => "CLAUDE_OVERLOADED",
         ClaudeFailureKind.Network => "CLAUDE_NETWORK",
         ClaudeFailureKind.Timeout => "CLAUDE_TIMEOUT",
+        ClaudeFailureKind.Refused => "CLAUDE_REFUSED",
+        ClaudeFailureKind.Truncated => "CLAUDE_TRUNCATED",
         _ => "CLAUDE_UNKNOWN"
     };
 
